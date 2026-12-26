@@ -60,6 +60,10 @@ Once all mandatory data are valid, `Next` becomes available.
   - set CPU/GPU tasks-per-node (validated against partition limits)
   - toggle usage of PICO custom backends
 - Select at least one collective (Allreduce, Broadcast, …) via checkboxes.
+- "Custom NCCL..." opens a form to add, edit or remove your own NCCL builds and
+  forks (`tui/tui/steps/custom_library.py`). They are saved in the git-ignored
+  `config/environment/<env>/<env>_custom.json`; the fields are described in
+  `config/environment/README.md`.
 - Multiple libraries of the same type are supported; the UI prevents
   duplicate selections in active rows.
 
@@ -70,6 +74,8 @@ Once all mandatory data are valid, `Next` becomes available.
 - Each collective has its own tab. Use number keys to jump directly to tab `n`.
 - Per library column lists the algorithms found in
   `config/algorithms/<standard>/<lib_type>/<collective>.json`.
+- A custom NCCL lists the algorithms found in its own sources, and one entry for
+  each variant. Each entry runs once per protocol shown in its description.
 - Version gating ensures only algorithms compatible with the configured
   library version can be checked.
 - Communicator-size and root constraints are evaluated against the configured
@@ -108,6 +114,7 @@ Once all mandatory data are valid, `Next` becomes available.
   - `<env>_slurm.json` — SLURM partitions, QoS options, node/time limits.
   - `<env>_libraries.json` — available MPI/NCCL libraries with compiler hints,
     load mechanism (module/env), and GPU support metadata.
+  - `<env>_custom.json` — your own NCCL builds and forks, not under git.
 - Algorithms are resolved from `config/algorithms/` using the library standard,
   library type, and collective kind.
 

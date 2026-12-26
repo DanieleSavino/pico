@@ -12,6 +12,7 @@ PICO supports two configuration systems:
 config/environment/<name>/
 ├── <name>_general.json       # Required
 ├── <name>_libraries.json     # Required
+├── <name>_custom.json        # Optional, your own NCCL builds (ignored by git)
 └── <name>_slurm.json         # Optional (only if slurm: true)
 ```
 
@@ -59,6 +60,60 @@ config/environment/<name>/
 | `"default"` | `{ "type": "default" }` | No special setup needed |
 | `"module"` | `{ "type": "module", "module": "..." }` | Load via `module load` |
 | `"env_var"` | `{ "type": "env_var", "vars": { "PATH": "...", ... } }` | Set environment variables |
+| `"path"` | see `<name>_custom.json` below | Your own NCCL build or fork |
+
+### `<name>_custom.json`
+
+Your own NCCL builds and forks. The file is personal: git ignores it, and
+`scripts/pico_lib.py` or the TUI ("Custom NCCL..." in the Libraries step) write
+it. Its libraries appear in the TUI after those of `<name>_libraries.json`.
+
+```bash
+scripts/pico_lib.py add nccl-bine --env leonardo --path ~/dev/nccl \
+    --modules gcc/12.2.0,cuda/12.2,openmpi/4.1.6--gcc--12.2.0-cuda-12.2 \
+    --protocols SIMPLE,LL \
+    --variant hier-send:BINE:NCCL_BINE_VARIANT=HIER,NCCL_BINE_BUFFER_MANAGEMENT=SEND
+scripts/pico_lib.py check nccl-bine --env leonardo    # version, algorithms, warnings
+```
+
+It needs Python 3.8 or later. The other commands are `list`, `show`, `build`
+and `remove`. An entry has the fields of a library entry, with `standard` and
+`lib_type` set to `"nccl"`, plus:
+
+| Field | Description |
+|-------|-------------|
+| `load.type` | `"path"` |
+| `load.path` | NCCL source tree (its build is in `build/`), or a directory with `include/nccl.h` and `lib/libnccl.so` |
+| `load.modules` | Modules to load, in order: compiler, CUDA, MPI |
+| `build.mode` | `"existing"`: use the build that is in the path, never write to it. `"build"`: PICO builds the sources in `build/forks/<library>`, when missing or with `pico_lib.py build` |
+| `build.args`, `build.jobs` | Arguments for NCCL's `make` (e.g. `NVCC_GENCODE`), and number of parallel jobs |
+| `build.before_run` | `true`: run `make` again at every submission |
+| `build.snapshot` | `true` (default): each submission uses its own copy of `libnccl.so`, so a rebuild cannot change queued jobs |
+| `protocols` | Protocols to test: `SIMPLE`, `LL`, `LL128`, or `DEFAULT` to let NCCL choose. Empty: all that the algorithm has |
+| `vars` | Environment variables for every run |
+| `variants` | Extra algorithm entries, each with its own variables |
+
+```json
+"variants": {
+  "hier-send": {
+    "algo": "BINE",
+    "collectives": ["allreduce"],
+    "vars": { "NCCL_BINE_VARIANT": "HIER", "NCCL_BINE_BUFFER_MANAGEMENT": "SEND" }
+  }
+}
+```
+
+This adds `bine_hier-send_nccl`, saved in the results as
+`bine_hier-send_nccl_simple`, `bine_hier-send_nccl_ll`, and so on.
+`collectives` is optional.
+
+The version is read from `libnccl.so` and includes the commit it was built from,
+e.g. `2.30.4+gb06e2b9`. The algorithms are read from `src/device/generate.py` in
+the sources, so a fork's own algorithms appear without further configuration;
+without sources, PICO's list for that version is used. The list shows what the
+sources support: some algorithms need specific hardware, and a build with
+`ONLY_FUNCS` leaves some out. Results contain `lib_<i>_source.txt`, with path,
+version, checksum, modules, build arguments and variables.
 
 ### `<name>_slurm.json`
 

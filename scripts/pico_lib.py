@@ -22,6 +22,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+if sys.version_info < (3, 8):
+    sys.exit("pico_lib.py needs Python 3.8 or later, e.g. module load python")
+
 PICO_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PICO_DIR / "tui"))
 
