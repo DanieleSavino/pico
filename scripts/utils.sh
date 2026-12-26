@@ -841,16 +841,18 @@ activate_virtualenv() {
         success "Virtual environment 'pico_venv' created and activated."
     fi
 
+    # `python3 -m pip`, not `pip`: a Python module can put its own pip first in
+    # PYTHONPATH, and the `pip` command of the environment may not work with it.
     if [[ "$LOCATION" != "mare_nostrum" ]]; then
-        pip install --upgrade pip > /dev/null || { error "Failed to upgrade pip." ; return 1; }
+        python3 -m pip install --upgrade pip > /dev/null || { error "Failed to upgrade pip." ; return 1; }
     fi
 
     local required_python_packages="jsonschema packaging numpy pandas"
     echo "Checking for packages: $required_python_packages"
     for package in $required_python_packages; do
-        if ! pip show "$package" > /dev/null 2>&1; then
+        if ! python3 -m pip show "$package" > /dev/null 2>&1; then
             warning "Package '$package' not found. Installing..."
-            pip install "$package" || { error "Failed to install $package." ; return 1; }
+            python3 -m pip install "$package" || { error "Failed to install $package." ; return 1; }
         fi
     done
     success "All Python required packages are already installed."
