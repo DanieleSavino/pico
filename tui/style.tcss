@@ -555,3 +555,72 @@ SelectionList:focus {
 .row-task-actions .btn-grow:last-child {
   margin-right: 0;
 }
+
+/* ============================================================================ */
+/* CUSTOM NCCL LIBRARIES                                                        */
+/* ============================================================================ */
+
+CustomLibraryScreen {
+  background: #1a1b26 70%;
+  align: center middle;
+}
+
+#custom-dialog {
+  width: 90%;
+  height: 90%;
+  padding: 1 2;
+  border: ascii #565f89;
+  background: #1a1b26;
+}
+
+#custom-form {
+  height: 1fr;
+}
+
+.form-row {
+  height: auto;
+}
+
+.form-row Input,
+.form-row Select {
+  width: 1fr;
+}
+
+.custom-json {
+  height: 8;
+  margin: 0 1 1 1;
+}
+
+#custom-error,
+#custom-status {
+  width: 100%;
+  height: auto;
+}
+
+.custom-buttons {
+  height: auto;
+  align-horizontal: center;
+}
+
+/* One line, so that the rest of the step keeps its place. */
+.custom-row {
+  height: 1;
+}
+
+#custom-libraries,
+#custom-libraries:focus {
+  height: 1;
+  min-width: 0;
+  padding: 0 1;
+  border: none;
+}
+
+#custom-libraries:focus {
+  text-style: bold reverse;
+}
+
+#custom-problems {
+  width: 1fr;
+  height: auto;
+  max-height: 5;
+}

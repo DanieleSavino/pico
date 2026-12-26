@@ -5,9 +5,9 @@ from textual.app import ComposeResult
 from textual.containers import Vertical, Horizontal
 from textual.widgets import Select, Static, Header, Footer, Button, Checkbox, Switch, Input, Label
 from .base import StepScreen
-from config_loader import lib_get_libraries
+from config_loader import lib_get_custom_problems, lib_get_libraries
 from textual.reactive import reactive
-from models import LibrarySelection, CollectiveType, TestType
+from models import LibrarySelection, CollectiveType, StdType, TestType
 from typing import Optional, Tuple
 
 
@@ -45,7 +45,7 @@ class LibRow(Horizontal):
             if self.selection
             else ""
         )
-        cpu_disabled = not self.selection or "nccl" in self.selection.name.lower()
+        cpu_disabled = not self.selection or self.selection.standard == StdType.NCCL
         gpu_disabled = not self.selection or not self.selection.gpu_support.gpu
         yield Horizontal(
             Select(
@@ -124,7 +124,12 @@ class LibrariesStep(StepScreen):
         self.lib_list_container = Vertical(id="lib-list", classes="lib-list-container")
         yield self.lib_list_container
 
-        yield Static("Select collectives to use in this test", classes='field-label')
+        yield Label("", id="custom-problems", classes="error", markup=False)
+        yield Horizontal(
+            Static("Select collectives to use in this test", classes='field-label'),
+            Button("Custom NCCL...", id="custom-libraries"),
+            classes="custom-row",
+        )
         collectives = [
             "Allgather",
             "Allreduce",
@@ -166,9 +171,12 @@ class LibrariesStep(StepScreen):
 
     def on_mount(self) -> None:
         super().on_mount()
-        self.__lib_data = lib_get_libraries(self.session.environment.name)
-        self.__available_libs = list(self.__lib_data.get('LIBRARY', {}).keys())
-        saved_libraries = list(self.session.libraries)
+        self.__load_libraries()
+        saved_libraries = [
+            library for library in self.session.libraries
+            # A custom library can become unusable, e.g. while it is rebuilt.
+            if not library.custom or library.name in self.__available_libs
+        ]
         self.__already_used = [library.name for library in saved_libraries]
         self.__lib_counter = 0
         self.__next_lib_id = 0
@@ -237,6 +245,14 @@ class LibrariesStep(StepScreen):
             self.__store_selections(require_valid=False)
             self.prev()
 
+        elif button.id == "custom-libraries":
+            from tui.steps.custom_library import CustomLibraryScreen
+            self.app.push_screen(
+                CustomLibraryScreen(self.session.environment.name),
+                self.__custom_libraries_closed,
+            )
+            return
+
         elif button.id.startswith("add-"):
             self.__add_lib()
 
@@ -244,6 +260,36 @@ class LibrariesStep(StepScreen):
             index = int(event.button.id.split("-")[1])
             self.__remove_lib(index)
 
+        self.__update_next_button()
+
+    def __load_libraries(self) -> None:
+        name = self.session.environment.name
+        self.__lib_data = lib_get_libraries(name)
+        self.__available_libs = list(self.__lib_data.get('LIBRARY', {}).keys())
+        problems = self.query_one("#custom-problems", Label)
+        messages = [
+            f"{library}: {problem}"
+            for library, problem in lib_get_custom_problems(name).items()
+        ]
+        problems.update("\n".join(messages))
+        problems.display = bool(messages)
+
+    def __custom_libraries_closed(self, changed: Optional[bool]) -> None:
+        """Offer the edited libraries in the rows, keeping what is selected."""
+        if not changed:
+            return
+        self.__load_libraries()
+        for row in self.lib_list_container.query(LibRow):
+            select = row.query_one(Select)
+            current = None if select.is_blank() else select.value
+            row.available_libs = self.__available_libs
+            select.set_options([
+                (library, library) for library in self.__available_libs
+                if library not in self.__already_used or library == current
+            ])
+            if current in self.__available_libs:
+                select.value = current
+        self.__update_already_used()
         self.__update_next_button()
 
     def __store_selections(self, *, require_valid: bool) -> None:
@@ -377,6 +423,12 @@ class LibrariesStep(StepScreen):
                 f"PICO-specific algorithm metadata for this library is currently {state}. Enable to expose LibPico-only algorithms in the next step."
             )
 
+        if fid == "custom-libraries":
+            return (
+                "Custom NCCL Libraries",
+                "Add, edit or remove your own NCCL builds and forks. They then appear in the library list."
+            )
+
         if fid.startswith("add-"):
             return (
                 "Add Library Row",
@@ -503,7 +555,7 @@ class LibrariesStep(StepScreen):
             return
         data = self.__lib_data["LIBRARY"][selected_lib]
         gpu_support = data.get("gpu", {}).get("support", False)
-        cpu_support = True if "nccl" not in selected_lib.lower() else False
+        cpu_support = data.get("standard", "").lower() != "nccl"
         cpu_input.disabled = not cpu_support
         gpu_input.disabled = not gpu_support
 
