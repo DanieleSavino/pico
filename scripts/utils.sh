@@ -12,6 +12,9 @@ cleanup() {
 }
 export -f cleanup
 
+# Custom NCCL builds and forks (load type "path")
+source "$(dirname "${BASH_SOURCE[0]}")/custom_lib.sh"
+
 ###############################################################################
 # Colors for styling output, otherwise utils needs to be sourced at every make
 ###############################################################################
@@ -984,6 +987,9 @@ compile_all_libraries_tui() {
         activate_lib_context "$i" || { error "Failed to activate context for library $i"; return 1; }
         [[ "$DEBUG_MODE" == "yes" ]] && inform "[lib $i] LOAD_TYPE=${load_type:-<unset>} modules=${libmods:-<none>}"
         trace_env_snapshot "lib $i AFTER apply/load"
+        if is_custom_lib "$i"; then
+            prepare_custom_lib "$i" || { error "Failed to prepare library $i"; restore_lib_context "$i"; return 1; }
+        fi
         
         # NCCL sources are C-only and require proper MPI wrapper link flags.
         if (( need_nccl_build )) && [[ "${PICOCC##*/}" == "nvcc" ]] && command -v mpicc >/dev/null 2>&1; then
@@ -1277,6 +1283,8 @@ export -f nccl_protocol_from_algo_name
 update_algorithm() {
     local algo="$1"
     local indx="$2"
+    # Custom NCCL: set per run by run_custom_nccl_bench
+    [[ -n "$PICO_CUSTOM_LIB" ]] && return 0
     case "$MPI_LIB" in
         "OMPI_BINE" | "OMPI")
             success "Updating dynamic rule file for algorithm $algo..."
@@ -1347,6 +1355,11 @@ export -f update_algorithm
 run_bench_with_nccl_protocols() {
     local size="$1" algo="$2" type="$3"
 
+    if [[ -n "$PICO_CUSTOM_LIB" ]]; then
+        run_custom_nccl_bench "$size" "$algo" "$type" "$4"
+        return $?
+    fi
+
     if is_nccl_ring_algo "$algo"; then
         local explicit_proto
         explicit_proto="$(nccl_protocol_from_algo_name "$algo")"
@@ -1404,12 +1417,12 @@ run_all_tests() {
                             export "MPICH_${COLLECTIVE_TYPE}_TREE_PIPELINE_CHUNK_SIZE=$segment_size"
                             success "Setting MPICH_${COLLECTIVE_TYPE}_TREE_PIPELINE_CHUNK_SIZE=$segment_size for algorithm $algo..."
                         fi
-                        run_bench_with_nccl_protocols "$size" "$algo" "$type" || return 1
+                        run_bench_with_nccl_protocols "$size" "$algo" "$type" "$i" || return 1
                     done
                 done
             else
                 for type in ${TYPES//,/ }; do
-                    run_bench_with_nccl_protocols "$size" "$algo" "$type" || return 1
+                    run_bench_with_nccl_protocols "$size" "$algo" "$type" "$i" || return 1
                 done
             fi
         done
@@ -1494,6 +1507,9 @@ activate_lib_context() {
         module)
             [[ -n "$libmods" ]] && load_modules "$libmods" || { error "LIB_${i}: no MODULES to load"; return 1; }
             ;;
+        path)
+            activate_custom_lib "$i" || return 1
+            ;;
         set_env)
             apply_lib_env "$i" || { error "LIB_${i}: set_env requested but no env vars found"; return 1; }
             ;;
@@ -1515,6 +1531,7 @@ restore_lib_context() {
 
     case "$load_type" in
         module)   [[ -n "$libmods" ]] && unload_modules "$libmods" || true ;;
+        path)     restore_custom_lib "$i" || true ;;
         set_env)  restore_lib_env "$i" || true ;;
         ""|default) : ;;
         *) : ;;
@@ -1722,6 +1739,7 @@ run_library_tui() {
     dump_if_available "ucc_info_scores"  ucc_info -s
 
     env | sort > "$OUTPUT_DIR/lib_${i}_environment.txt" 2>&1 || true
+    is_custom_lib "$i" && record_custom_lib "$i"
 
     local name="$(_get_var "LIB_${i}_NAME")"
     local ver="$(_get_var "LIB_${i}_VERSION")"
