@@ -49,6 +49,11 @@ def _shell_quote(value: Any) -> str:
         return "'" + str(value).replace("'", "'\"'\"'") + "'"
 
 
+def _shell_literal(value: Any) -> str:
+    """Single quotes always: the value is used as it is, with no expansion."""
+    return "'" + str(value).replace("'", "'\"'\"'") + "'"
+
+
 def _csv(values: Iterable[Any]) -> str:
     return ",".join(str(value) for value in values)
 
@@ -87,6 +92,63 @@ def _validate_fragment(value: Any, field: str, errors: List[str]) -> None:
         errors.append(f"{field} must be a string")
     elif _UNSAFE_FRAGMENT_RE.search(value):
         errors.append(f"{field} contains unsafe shell control characters")
+
+
+def _validate_custom_library(
+    library: Mapping[str, Any], label: str, errors: List[str]
+) -> None:
+    custom = library.get("custom")
+    if not isinstance(custom, dict):
+        errors.append(f"{label}.custom is required for load type path")
+        return
+    for field in ("path", "prefix"):
+        if not _nonempty_string(custom.get(field)):
+            errors.append(f"{label}.custom.{field} is required")
+    build = custom.get("build") or {}
+    named_values = [
+        ("custom.vars", custom.get("vars")),
+        ("custom.build.args", build.get("args")),
+    ]
+    for collective, entries in (library.get("algorithms") or {}).items():
+        for index, algorithm in enumerate(entries or []):
+            if isinstance(algorithm, dict):
+                named_values.append(
+                    (f"algorithms.{collective}[{index}].env", algorithm.get("env"))
+                )
+    for field, values in named_values:
+        for name, value in (values or {}).items():
+            if not _ENV_NAME_RE.fullmatch(str(name)) or not isinstance(value, str):
+                errors.append(f"{label}.{field} contains invalid variable {name!r}")
+
+
+def _custom_library_exports(custom: Mapping[str, Any]) -> List[Tuple[str, Any]]:
+    """Variables read by scripts/custom_lib.sh."""
+
+    build = custom.get("build") or {}
+    arguments = build.get("args") or {}
+    variables = custom.get("vars") or {}
+    return [
+        ("PATH", custom["path"]),
+        ("PREFIX", custom["prefix"]),
+        ("BUILD_MODE", build.get("mode", "existing")),
+        ("BUILD_JOBS", build.get("jobs", 16)),
+        ("BUILD_BEFORE_RUN", "yes" if build.get("before_run") else "no"),
+        ("SNAPSHOT", "yes" if build.get("snapshot", True) else "no"),
+        ("BUILD_ARGS", " ".join(arguments)),
+        *((f"BUILD_ARG_{name}", value) for name, value in arguments.items()),
+        ("VARS", " ".join(variables)),
+        *((f"VAR_{name}", value) for name, value in variables.items()),
+    ]
+
+
+def _custom_algorithm_exports(algorithm: Mapping[str, Any]) -> List[Tuple[str, Any]]:
+    variables = algorithm.get("env") or {}
+    return [
+        ("SELECTOR", algorithm["selection"]),
+        ("PROTOCOLS", " ".join(algorithm.get("protocols") or ["DEFAULT"])),
+        ("VARS", " ".join(variables)),
+        *((f"VAR_{name}", value) for name, value in variables.items()),
+    ]
 
 
 def validate_export_config(data: Mapping[str, Any]) -> None:
@@ -264,10 +326,12 @@ def validate_export_config(data: Mapping[str, Any]) -> None:
             errors.append(f"{label}.lib_load must be an object")
         else:
             load_type = load.get("type")
-            if load_type not in ("default", "module", "set_env"):
+            if load_type not in ("default", "module", "set_env", "path"):
                 errors.append(
-                    f"{label}.lib_load.type must be default, module or set_env"
+                    f"{label}.lib_load.type must be default, module, set_env or path"
                 )
+            elif load_type == "path":
+                _validate_custom_library(library, label, errors)
             elif load_type == "module" and not _nonempty_string(
                 load.get("module")
             ):
@@ -365,6 +429,9 @@ def render_shell_exports(config: JsonLike) -> str:
 
     def export(name: str, value: Any) -> None:
         lines.append(f"export {name}={_shell_quote(value)}")
+
+    def export_literal(name: str, value: Any) -> None:
+        lines.append(f"export {name}={_shell_literal(value)}")
 
     environment = data["environment"]
     slurm = environment["slurm"]
@@ -470,6 +537,11 @@ def render_shell_exports(config: JsonLike) -> str:
                     )
             if prepend_names:
                 export(prefix + "ENV_PREPEND_VARS", _csv(prepend_names))
+        elif load_type == "path":
+            custom = library["custom"]
+            modules.extend(custom.get("modules") or [])
+            for name, value in _custom_library_exports(custom):
+                export_literal(prefix + name, value)
 
         if gpu_tasks:
             metadata = library["metadata"]
@@ -519,6 +591,11 @@ def render_shell_exports(config: JsonLike) -> str:
                     cvars.append("auto" if selection == "pico" else selection)
             export(collective_prefix + "_SKIP", _csv(skipped))
             export(collective_prefix + "_IS_SEGMENTED", _csv(segmented))
+            if load_type == "path":
+                for position, entry in enumerate(entries):
+                    algorithm_prefix = f"{prefix}{collective.upper()}_ALG_{position}_"
+                    for name, value in _custom_algorithm_exports(entry):
+                        export_literal(algorithm_prefix + name, value)
             if is_mpich:
                 export(collective_prefix + "_CVARS", _csv(cvars))
                 if collective.upper() == "ALLGATHER" or collective.upper() == "REDUCE_SCATTER":

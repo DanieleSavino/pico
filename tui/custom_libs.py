@@ -12,8 +12,7 @@ It has the layout of `<env>_libraries.json`, with entries whose load type is
 "path". This module reads, checks and writes that file, and works out what a
 given NCCL tree contains (version, commit, algorithms).
 
-Standard library only: it is shared by the TUI, `scripts/pico_lib.py` and the
-submission scripts.
+Standard library only: it is shared by the TUI and `scripts/pico_lib.py`.
 """
 
 import ast
@@ -23,7 +22,6 @@ import mmap
 import os
 import re
 import subprocess
-import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -671,12 +669,3 @@ def load_resolved(env: str) -> Tuple[Dict[str, Any], Dict[str, str]]:
             problems[name] = str(error)
     return libraries, problems
 
-
-if __name__ == "__main__":
-    # Used by scripts/custom_lib.sh: version label of a built NCCL.
-    if len(sys.argv) != 3 or sys.argv[1] != "label":
-        sys.exit(f"Usage: {sys.argv[0]} label <prefix>")
-    try:
-        print(inspect(sys.argv[2]).label)
-    except CustomLibraryError as error:
-        sys.exit(str(error))

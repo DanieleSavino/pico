@@ -446,6 +446,7 @@ class LoadType(Enum):
     DEFAULT = 'default'
     MODULE = 'module'
     SET_ENV = 'set_env'
+    PATH = 'path'
 
     @classmethod
     def from_str(cls, value: str):
@@ -456,6 +457,8 @@ class LoadType(Enum):
             return cls.MODULE
         elif value == 'env_var':
             return cls.SET_ENV
+        elif value == 'path':
+            return cls.PATH
         else:
             raise ValueError(f"Unknown load type: {value}")
 
@@ -512,11 +515,15 @@ class LibraryLoad:
     type: LoadType = LoadType.DEFAULT
     module: Optional[str] = None
     env_var: Optional[Dict[str, str]] = None
+    path: Optional[str] = None
+    modules: Optional[List[str]] = None
 
     def validate(self) -> bool:
         if self.type == LoadType.MODULE and not self.module:
             return False
         if self.type == LoadType.SET_ENV and not self.env_var:
+            return False
+        if self.type == LoadType.PATH and not self.path:
             return False
         return True
 
@@ -533,6 +540,11 @@ class LibraryLoad:
             for key, value in self.env_var.items():
                 if not isinstance(key, str) or not isinstance(value, str):
                     raise ValueError(f"env_var key and value must be strings: {key}={value}")
+        elif self.type == LoadType.PATH:
+            self.path = lib_load.get('path')
+            self.modules = list(lib_load.get('modules', []))
+            if not self.path:
+                raise ValueError("path is required for LoadType.PATH")
 
     #TODO: Improve this to work well in the json generation
     def __str__(self) -> str:
@@ -542,6 +554,8 @@ class LibraryLoad:
             if not self.env_var:
                 raise ValueError("env_var must be set for LoadType.SET_ENV")
             return f"SET_ENV: {', '.join(f'{k}={v}' for k, v in self.env_var.items())}"
+        elif self.type == LoadType.PATH:
+            return f"PATH: {self.path} (modules: {', '.join(self.modules or []) or 'none'})"
         else:
             return "DEFAULT"
 
@@ -622,6 +636,9 @@ class AlgorithmSelection:
     bine_imp: Optional[str] = None
     constraints: Optional[List[Dict[str, Any]]] = None
     tags: Optional[List[str]] = None
+    # Only for custom NCCL libraries, see custom_libs.algorithms_for()
+    protocols: Optional[List[str]] = None
+    env: Optional[Dict[str, str]] = None
 
     def validate(self) -> bool:
         if ('' in (self.name, self.desc, self.version, self.selection) or
@@ -653,7 +670,9 @@ class AlgorithmSelection:
             selection=selection,
             bine_imp=bine_imp,
             constraints=constraints,
-            tags=tags
+            tags=tags,
+            protocols=algo_dict.get('protocols'),
+            env=algo_dict.get('env')
         )
 
 
@@ -754,6 +773,7 @@ class LibrarySelection:
     lib_load: LibraryLoad = field(default_factory=lambda: LibraryLoad())
     pico_backend: bool = False
     algorithms: Dict[CollectiveType, List[AlgorithmSelection]] = field(default_factory=dict)
+    custom: Optional[Dict[str, Any]] = None  # set by custom_libs.resolve_entry()
 
     def get_summary(self) -> str:
         summary = f"Library: {self.name}\n" 
@@ -790,7 +810,8 @@ class LibrarySelection:
             version=version,
             compiler=compiler,
             gpu_support=gpu_support,
-            lib_load=lib_load
+            lib_load=lib_load,
+            custom=lib_json.get('custom')
         )
 
     # def validate(self, validate_algo=False, r=False) -> bool:
