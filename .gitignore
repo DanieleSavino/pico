@@ -31,3 +31,5 @@ tracer/sinfo/*.tar.gz
 tracer/sinfo/*.csv
 **/__pycache__/
 ai_traces/
+# Personal NCCL builds, see config/environment/README.md
+config/environment/*/*_custom.json
