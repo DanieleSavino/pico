@@ -38,12 +38,14 @@ def _has_count_skip(algorithm: AlgorithmSelection) -> bool:
 
 
 def _nccl_protocol_multiplier(
-    library_type: LibType, algorithm_name: str
+    library_type: LibType, algorithm: AlgorithmSelection
 ) -> int:
+    if algorithm.protocols:
+        return len(algorithm.protocols)
     if library_type != LibType.NCCL:
         return 1
 
-    name = algorithm_name.lower()
+    name = algorithm.name.lower()
     if name.endswith(("_simple", "_ll", "_ll128")):
         return 1
     if name.endswith("_nccl"):
@@ -73,7 +75,7 @@ def calculate_case_counts(session: SessionConfig) -> CaseCounts:
                             len(dimensions.segsizes_bytes) if segmented else 1
                         )
                         protocol_multiplier = _nccl_protocol_multiplier(
-                            library.lib_type, algorithm.name
+                            library.lib_type, algorithm
                         )
                         case_multiplier = (
                             segment_multiplier * protocol_multiplier
@@ -142,10 +144,37 @@ def _algorithm_lines(session: SessionConfig) -> List[str]:
                     if algorithm.selection == "pico"
                     else f"selector={algorithm.selection}"
                 )
+                if algorithm.protocols:
+                    backend += f", protocols={'/'.join(algorithm.protocols)}"
+                for name, value in (algorithm.env or {}).items():
+                    backend += f", {name}={value}"
                 rendered.append(f"{algorithm.name} ({backend})")
             lines.append(
                 f"  {collective}: {', '.join(rendered) if rendered else 'none'}"
             )
+    return lines
+
+
+def _custom_library_lines(custom: Optional[dict]) -> List[str]:
+    if not custom:
+        return []
+    build = custom["build"]
+    if build["mode"] == "existing":
+        plan = "uses the existing build"
+    elif build["before_run"]:
+        plan = "PICO rebuilds it at submission"
+    elif custom["built"]:
+        plan = "uses PICO's build"
+    else:
+        plan = "PICO builds it at submission"
+    lines = [
+        f"      NCCL: {custom['prefix']} ({plan})",
+        "      Private copy per submission: "
+        f"{'yes' if build['snapshot'] else 'no'}",
+    ]
+    if custom["vars"]:
+        variables = _csv(f"{key}={value}" for key, value in custom["vars"].items())
+        lines.append(f"      Variables: {variables}")
     return lines
 
 
@@ -187,7 +216,12 @@ def _warnings(session: SessionConfig, counts: CaseCounts) -> List[str]:
                     f"{library.name}: missing GPU metadata: "
                     f"{', '.join(missing_gpu_metadata)}."
                 )
-        if library.lib_type == LibType.NCCL:
+        if library.custom:
+            warnings.extend(
+                f"{library.name}: {warning}."
+                for warning in library.custom.get("warnings", [])
+            )
+        elif library.lib_type == LibType.NCCL:
             for algorithms in library.algorithms.values():
                 if any(algorithm.selection == "pico" for algorithm in algorithms):
                     warnings.append(
@@ -282,6 +316,7 @@ def build_effective_summary(
             f"      Library metadata: "
             f"{_csv(f'{key}={value}' for key, value in library.metadata.items())}",
             f"      Load: {load}",
+            *_custom_library_lines(library.custom),
             f"      CPU tasks/node: {_csv(cpu_tasks)}",
             f"      GPU tasks/node: {_csv(gpu_tasks)}",
             f"      CPU communicator sizes: "

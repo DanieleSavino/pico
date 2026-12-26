@@ -6,7 +6,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Static, Button, Checkbox, TabbedContent, TabPane, Header, Footer
 from .base import StepScreen
-from config_loader import alg_get_list
+from config_loader import alg_get_for_library, alg_get_list
 from models import (
     AlgorithmSelection,
     CollectiveType,
@@ -38,7 +38,7 @@ class AlgorithmsStep(StepScreen):
                     columns = []
                     for lib in self.session.libraries:
                         lib_version = lib.version
-                        std_algos = alg_get_list(str(lib.standard), str(lib.lib_type), coll)
+                        std_algos = alg_get_for_library(lib, coll)
                         regular_checks = []
                         for key, meta in std_algos.items():
                             required_version = meta.get("version")

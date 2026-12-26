@@ -7,7 +7,9 @@ Provides functions to read JSON config files for environments and MPI libraries.
 """
 import json
 from pathlib import Path
-from typing import List
+from typing import Dict, List
+
+import custom_libs
 
 # Base config directory (assumes this file sits next to `config/`)
 PICO_DIR = Path(__file__).parent.parent
@@ -44,13 +46,28 @@ def conf_get_slurm_opts(env_name: str) -> dict:
 # --------------- LibrariesStep utilities --------------- #
 
 def lib_get_libraries(env_name: str) -> dict:
+    """Libraries of the environment, followed by the user's own NCCL builds."""
     filename = f"{env_name}_libraries.json"
-    return load_json(ENV, env_name, filename)
+    data = load_json(ENV, env_name, filename)
+    custom, _ = custom_libs.load_resolved(env_name)
+    if custom:
+        data["LIBRARY"] = {**data.get("LIBRARY", {}), **custom}
+    return data
+
+def lib_get_custom_problems(env_name: str) -> Dict[str, str]:
+    """Custom libraries that cannot be used now, with the reason."""
+    return custom_libs.load_resolved(env_name)[1]
 
 # --------------- AlgorithmsStep utilities --------------- #
 
 def alg_get_list(std_type: str, lib_name: str, coll_name: str) -> dict:
     return load_json("algorithms", std_type, lib_name, f"{coll_name}.json", panic=False)
+
+def alg_get_for_library(library, coll_name: str) -> dict:
+    """Algorithms of a selected library; a custom NCCL has its own list."""
+    if library.custom:
+        return custom_libs.algorithms_for(library.custom, coll_name)
+    return alg_get_list(str(library.standard), str(library.lib_type), coll_name)
 
 # WARN: I think this is slow, as it loads the whole file each time.
 # Consider caching when using get_alg_list() in AlgorithmStep and delete this.
