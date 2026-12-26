@@ -528,8 +528,26 @@ def resolve_entry(name: str, entry: Dict[str, Any]) -> Dict[str, Any]:
         "vars": dict(entry.get("vars", {})),
         "variants": dict(entry.get("variants", {})),
         "algorithms": info.algorithms,
+        "warnings": _entry_warnings(info, build),
     }
     return resolved
+
+
+def _entry_warnings(info: NcclInfo, build: Dict[str, Any]) -> List[str]:
+    warnings = []
+    mismatch = source_mismatch(info)
+    if mismatch:
+        warnings.append(mismatch)
+    if build["args"].get("ONLY_FUNCS"):
+        warnings.append(
+            "ONLY_FUNCS leaves kernels out of the build: some of the listed "
+            "algorithms may not be available"
+        )
+    if info.source is None:
+        warnings.append(
+            "no NCCL sources: algorithms come from PICO's own list for this version"
+        )
+    return warnings
 
 
 def algorithms_for(custom: Dict[str, Any], collective: str) -> Dict[str, Dict[str, Any]]:
